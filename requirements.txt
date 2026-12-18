@@ -1,0 +1,5 @@
+Pillow>=11
+zxing-cpp>=2.3
+rapidocr-onnxruntime==1.2.3
+XlsxWriter
+google-auth-oauthlib>=1.2

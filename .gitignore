@@ -1,0 +1,7 @@
+*
+!/.gitignore
+!/*.py
+!/*.cmd
+!/README.md
+!/requirements.txt
+!/.gitattributes
