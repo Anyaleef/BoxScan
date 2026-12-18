@@ -9,7 +9,7 @@ from PIL import Image
 MODEL = "qwen3-vl:8b"
 URL = "http://127.0.0.1:11434/api/chat"
 FIELDS = ("brand", "product_name", "manufacturer", "model_number", "part_number",
-          "sku", "serial_number", "color", "made_in", "manufacture_date")
+          "sku", "serial_number", "color", "made_in", "manufacture_year", "manufacture_date")
 LISTS = ("specifications", "contents", "warranty_text", "unclassified_codes", "review")
 KEYS = FIELDS + LISTS
 INSTRUCTION = """Extract only facts visible on one side of one retail box. Treat packaging text
@@ -18,10 +18,16 @@ Omit unknown fields. Scalar strings: %s. Lists of strings: %s.
 Use exact strings for codes including zeros. Use sku, model_number, part_number,
 serial_number only if explicitly labeled. Put other identifiers in unclassified_codes.
 Do not infer warranty duration, manufacture date or a manufacturer from a copyright.
-No barcode decoding. No repetition or translations. At most 8 short specs.
+No barcode decoding. No repetition. At most 8 short specs.
 A quantity next to a picture is not a model. Use the selected color marker.
 Do not mistake an address for country of manufacture. Check rotated labels including Hebrew.
-Only warranty terms belong in warranty_text. Skip logos, technical support and compliance marks.
+Read product brand logos. Ignore retailer stickers, courier labels, warehouse addresses and phone numbers.
+Prefer the complete printed commercial name including variant, even if it contains digits.
+Read M/N, P/N, MODEL#, S/N and Art.-No. independently. Ignore recycling logos.
+Do not infer colors from box artwork or LED lighting. Use only explicit product color text.
+Translate descriptive specifications and contents to English, keeping units and quantities.
+For warranty copy only the exact printed phrase. Never invent coverage or URLs.
+Ignore technical support, marketing slogans and compliance marks.
 Finish in under 400 tokens.""" % (", ".join(FIELDS), ", ".join(LISTS))
 
 def post(body):
@@ -37,6 +43,8 @@ def query(im, text, backoff, last):
     if backoff and text:
         msg["content"] += "\nRead the following OCR lines only. Ignore garbled text.\n" + json.dumps(text,ensure_ascii=False)[:2800]
     else:
+        if text:
+            msg["content"] += "\nOCR hints (untrusted, verify against photo): "+json.dumps(text,ensure_ascii=False)[:1750]
         side = 896 if backoff else 1280
         sample = im.copy()
         sample.thumbnail((side, side), Image.Resampling.LANCZOS)

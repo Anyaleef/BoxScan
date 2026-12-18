@@ -120,6 +120,13 @@ def cell(value,fmt):
     return {'userEnteredValue':{'stringValue':value},'userEnteredFormat':fmt}
 def write_row(tab,n,cells):
     return {'updateCells':{'start':{'sheetId':tab,'rowIndex':n,'columnIndex':0},'rows':[{'values':cells}],'fields':'userEnteredValue,userEnteredFormat'}}
+def compact(d,k):
+    # Keep payloads intact, including line breaks inside an individual QR code.
+    if k=='decoded_codes':
+        return '  •  '.join(str(x.get('role',x['format']))+'  '+x['value'] for x in d.get(k) or [])
+    if isinstance(d.get(k),list):return '  •  '.join(map(str,d[k]))
+    return display(d,k)
+
 def upsert(s,book,state,d):
     idx=state['index']
     n=idx.get(d['id'],state['next'])
@@ -130,20 +137,27 @@ def upsert(s,book,state,d):
         state['limit']+=100
     cells=[]
     for k in COLS:
-        v=display(d,k)
-        style={'bold':k=='product_name','foregroundColor':rgb('15394A')}
+        v=compact(d,k)
+        style={'bold':k=='product_name','foregroundColor':rgb('15394A'),'fontFamily':'Arial','fontSize':10}
+        if k in ('specifications','decoded_codes','contents'):style['fontSize']=9
         if k in ('photos','record'):
             style.update(link={'uri':v},underline=True,foregroundColor=rgb('006E70'))
             v='Open photos' if k=='photos' else 'View JSON'
-        cells.append(cell(v,{'backgroundColor':rgb('EAF5F4' if n%2==0 else 'FFFFFF'),
+        cells.append(cell(v,{'backgroundColor':rgb('F0F6F8' if n%2==0 else 'FFFFFF'),
                       'textFormat':style,'verticalAlignment':'MIDDLE','wrapStrategy':'WRAP',
-                      'horizontalAlignment':'LEFT','numberFormat':{'type':'TEXT'}}))
-    req.extend([write_row(tab,n,cells),{'autoResizeDimensions':{'dimensions':{'sheetId':tab,'dimension':'ROWS','startIndex':n,'endIndex':n+1}}}])
+                      'horizontalAlignment':'CENTER' if k in ('photos','record') else 'LEFT','numberFormat':{'type':'TEXT'}}))
+    req.append(write_row(tab,n,cells))
+    dim={'sheetId':tab,'dimension':'ROWS','startIndex':n,'endIndex':n+1}
+    req.append({'autoResizeDimensions':{'dimensions':dim}})
+    # Apply a minimum height only to short records. Long records use native wrapping.
+    if all(len(c['userEnteredValue']['stringValue'])<=max(12,(width-20)//10)
+           and '\n' not in c['userEnteredValue']['stringValue'] for c,(_,_,width) in zip(cells,LAYOUT)):
+        req.append({'updateDimensionProperties':{'range':dim,'properties':{'pixelSize':56},'fields':'pixelSize'}})
     call(s,'POST',SHEETS+book+':batchUpdate',json={'requests':req})
     idx[d['id']]=n
     state['next']=max(state['next'],n+1)
 def sync(base,only=None):
-    if not STATE.exists():return "Google is not connected. Run Connect-Google.cmd on your PC."
+    if not STATE.exists():return "Google is not connected. Run Start-BoxScan.cmd --google on your PC."
     base=Path(base)
     if not base.name.isdigit():raise ValueError('Invalid bot directory')
     s=connect()

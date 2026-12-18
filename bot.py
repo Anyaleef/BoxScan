@@ -1,4 +1,5 @@
 """Single-user Telegram client. Local drafts, explicit review and atomic approval."""
+import threading
 import json, time, os, secrets, shutil, uuid, io, re
 from pathlib import Path
 from urllib import request, error
@@ -8,6 +9,7 @@ import cloud
 
 ROOT=Path(__file__).resolve().parent/"Inventory"
 TOKEN=""
+STOP=threading.Event()
 HELP="""BoxScan | One product at a time
 
 Send all photos of one box in a single album. For full quality, send them as files.
@@ -17,6 +19,7 @@ Scan and review
 /show - Review the draft
 
 Edit a field
+Send one or more /set commands, one per line.
 /set color White - Set the color to white
 To clear the SKU, send the following line alone.
 /set sku -
@@ -26,16 +29,25 @@ Finish
 /sync - Sync all approved items to Drive and Sheets
 /cloud - Check Google setup
 /cancel - Discard the current draft
-/excel - Export saved products to Excel"""
+/excel - Export saved products to Excel
+/stop - Shut down the bot on your PC"""
 KEYS=('product_name','brand','manufacturer','model_number','part_number','sku','serial_number','color','made_in','manufacture_year','manufacture_date','warranty_text','specifications','contents')
-def api(method,**kw):
+def api(method,_wait=60,**kw):
     r=request.Request("https://api.telegram.org/bot"+TOKEN+"/"+method,json.dumps(kw).encode(),{"Content-Type":"application/json"})
-    with request.urlopen(r,timeout=60) as f:
+    with request.urlopen(r,timeout=_wait) as f:
         reply=json.load(f)
     if not reply.get("ok"): raise RuntimeError("Telegram request failed")
     return reply["result"]
 def tell(user,text):
-    api('sendMessage',chat_id=user,text=text[:3800],link_preview_options={'is_disabled':True})
+    args=dict(chat_id=user,text=text[:3800],link_preview_options={'is_disabled':True})
+    try:
+        return api('sendMessage',**args)
+    except error.HTTPError as exc:
+        if exc.code!=429:raise
+        delay=int(json.load(exc).get('parameters',{}).get('retry_after',2))
+        if not 0<delay<=30:raise
+        time.sleep(delay)
+        return api('sendMessage',**args)
 def write(path,obj):
     temp=path.with_suffix('.tmp')
     temp.write_text(json.dumps(obj,ensure_ascii=False,indent=2),encoding='utf-8')
@@ -51,10 +63,12 @@ def summary(d):
         rows.append(str(x.get('role',x['format']))+": "+display(str(x['value'])[:180]))
     for x in d.get('printed_code_candidates',[]): rows.append("OCR only: "+display(x["value"]))
     if d.get('unclassified_codes'): rows.append("Check IDs: "+display(d["unclassified_codes"]))
-    if d.get("review"):
+    pending=[w for w in d.get('review',[]) if not any(
+        w.startswith(('Check '+k+':','Verify '+k+':','Unverified '+k+':')) for k in d.get('manual_edits',{}))]
+    if pending:
         rows.append("\nPlease check")
-        rows.extend("- "+display(v) for v in d["review"])
-    return ("Review your draft\n\n"+"\n".join(rows)[:3050]+
+        rows.extend("- "+display(v) for v in pending)
+    return ("Review your draft\n\n"+"\n".join(rows)+
             "\n\nEdit a field with /set color White\n/save - Approve and save\n/cancel - Discard this draft\n\nEditable fields\n"+", ".join(KEYS))
 def photos(folder):
     return sorted(folder.glob('photo_*.*'))
@@ -72,6 +86,50 @@ def download(meta,folder,mid):
     temp=folder/'download.tmp'
     temp.write_bytes(raw)
     os.replace(temp,out)
+def watch_keyboard():
+    import msvcrt
+    while not STOP.wait(.15):
+        if msvcrt.kbhit():
+            key=msvcrt.getwch()
+            if key in ('\x00','\xe0'):
+                msvcrt.getwch()
+            elif key.lower() in ('q','\x1b'):
+                print("Stopping after the current operation...",flush=True)
+                STOP.set()
+
+def run_scan(uid,paths,path):
+    total=len(paths)
+    def bar(i):
+        filled=round(10*i/total)
+        return '▰'*filled+'▱'*(10-filled)+f'  {i}/{total}'
+    try:
+        msg=tell(uid,bar(0)+'\nScanning photo 1…')
+    except Exception as exc:
+        print('Progress message unavailable:',type(exc).__name__)
+        msg=None
+    mid=msg.get('message_id') if isinstance(msg,dict) else None
+    def edit(text):
+        if mid is None:return
+        try:
+            api('editMessageText',chat_id=uid,message_id=mid,text=text,_wait=6)
+        except Exception as exc:
+            print('Progress update skipped:',type(exc).__name__)
+    def progress(i,n,status):
+        label=f'Photo {i} scanned' if status=='done' else f'Photo {i}: {status}'
+        next_step=f' · Scanning {i+1}…' if i<n else ' · Scan complete.'
+        edit(bar(i)+'\n'+label+next_step)
+        if STOP.is_set() and i<n: raise InterruptedError
+    try:
+        result=scan(paths,progress=progress)
+        write(path,result)
+    except InterruptedError:
+        edit('Scan stopped. Photos kept. Restart and send /scan.')
+        return False
+    except Exception:
+        edit('Scan failed. Photos kept. Retry with /scan.')
+        raise
+    return True
+
 def handle(m,base):
     uid=m['chat']['id']
     folder=base/'draft'
@@ -80,8 +138,11 @@ def handle(m,base):
     def say(text): tell(uid,text)
     text=m.get('text','').strip()
     cmd=text.split()[0].lower() if text else ''
+    if cmd=='/stop':
+        STOP.set()
+        return say('Shutting down. Restart with Start-BoxScan.cmd on your PC.')
     if cmd=='/cloud':
-        return say("Google configured. Use /sync to verify." if cloud.STATE.exists() else "Google is offline. Run Connect-Google.cmd on your PC.")
+        return say("Google configured. Use /sync to verify." if cloud.STATE.exists() else "Google is offline. Run Start-BoxScan.cmd --google on your PC.")
     if cmd=='/sync':
         return say(cloud.report(base))
     if cmd=='/excel':
@@ -105,28 +166,30 @@ def handle(m,base):
     if cmd=='/scan' and not path.exists():
         paths=photos(folder)
         if not paths:return say("Send photos of one product first, then tap /scan.")
-        say(f"Processing {len(paths)} photo{'s' if len(paths)!=1 else ''} on your PC...")
-        result=scan(paths)
-        write(path,result)
+        if not run_scan(uid,paths,path):return
     if cmd in ('/show','/scan','/set','/save'):
         if not path.exists(): return say("No draft yet. Use /scan to create one.")
         d=read(path)
         if cmd=='/set':
-            parts=text.split(maxsplit=2)
-            if len(parts)!=3 or parts[1] not in KEYS: return say("Example: /set color White\n"+", ".join(KEYS))
-            k,v=parts[1:]
-            if k in ('specifications','contents','warranty_text'): v=[] if v=='-' else [p.strip() for p in v.split('|') if p.strip()]
-            elif v=='-': v=None
-            d[k]=v
-            d.setdefault("manual_edits",{})[k]=v
+            edits={}
+            for line in text.splitlines():
+                if not line.strip():continue
+                parts=line.split(maxsplit=2)
+                if len(parts)!=3 or parts[0].lower()!='/set' or parts[1] not in KEYS or parts[1] in edits:
+                    return say("No changes. Use one /set per line with different fields. Example: /set color White")
+                k,v=parts[1:]
+                if k in ('specifications','contents','warranty_text'):
+                    v=[] if v=='-' else [p.strip() for p in v.split('|') if p.strip()]
+                elif v=='-':v=None
+                edits[k]=v
+            d.update(edits)
+            d.setdefault("manual_edits",{}).update(edits)
             write(path,d)
+            if len(edits)>1:return say(f"{len(edits)} fields updated. Use /show to review.")
             label="SKU" if k=="sku" else k.replace("_"," ").capitalize()
-            if not v:
-                return say(f"{label} cleared.")
-            preview=" ".join((" | ".join(v) if isinstance(v,list) else v).split())
-            if len(preview)>65:
-                return say(f"{label} updated.")
-            return say(f"{label} updated to {preview}")
+            if not v:return say(label+" cleared.")
+            preview=" ".join((" | ".join(v) if isinstance(v,list) else str(v)).split())
+            return say(label+(" updated." if len(preview)>65 else " updated to "+preview))
         if cmd=='/save':
             if not d.get('product_name'):return say("Enter a product name before saving. Example: /set product_name HyperX SoloCast")
             ident=time.strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:6]
@@ -134,7 +197,13 @@ def handle(m,base):
             write(path,d)
             folder.rename(base/ident)
             return say(f"Saved the product and photos on your PC.\nFolder: Inventory/{base.name}/{ident}\n"+cloud.report(base,ident))
-        return say(summary(d))
+        body=summary(d)
+        while len(body)>3800:
+            cut=body.rfind('\n',0,3800)
+            if cut<500:cut=3800
+            say(body[:cut])
+            body=body[cut:].lstrip('\n')
+        return say(body)
     say(HELP)
 def private(m,owner):
     return m.get('chat',{}).get('type')=='private' and m['chat']['id']==owner and m.get('from',{}).get('id')==owner
@@ -238,7 +307,7 @@ def main():
         print("Local Telegram sign-in removed. Pairing and inventory kept.")
         return
     bot=login('--reset-token' in sys.argv)
-    if not bot:return
+    if not bot:raise SystemExit(1)
     base=ROOT/str(bot['id'])
     base.mkdir(parents=True,exist_ok=True)
     cfg=base/'owner.json'
@@ -247,9 +316,15 @@ def main():
     print("Bot: @"+bot['username'])
     if not state['owner']:print("In your private chat send: /start "+code)
     else:print("Paired. Ready for one product at a time.")
-    while True:
+    print("Press Q or Esc here to quit, or send /stop in Telegram.",flush=True)
+    if os.name=='nt':
+        threading.Thread(target=watch_keyboard,daemon=True).start()
+    import signal
+    signal.signal(signal.SIGINT,lambda *_:STOP.set())
+    while not STOP.is_set():
         try:
-            for u in api('getUpdates',offset=state['offset'],timeout=25,allowed_updates=['message']):
+            for u in api('getUpdates',offset=state['offset'],timeout=4,allowed_updates=['message'],_wait=12):
+                if STOP.is_set():break
                 m=u.get('message',{})
                 if not state['owner'] and m.get('text')=='/start '+code and private(m,m.get('from',{}).get('id')):
                     state['owner']=m['from']['id']
@@ -262,9 +337,9 @@ def main():
                 state['offset']=u['update_id']+1
                 write(cfg,state)
         except error.HTTPError as exc:
-            if exc.code in (401,409):return print("Invalid token or another bot process running.")
-            time.sleep(5)
-        except (OSError,ValueError,RuntimeError):time.sleep(5)
+            if exc.code in (401,409):raise SystemExit("Invalid token or another bot process running.")
+            STOP.wait(5)
+        except (OSError,ValueError,RuntimeError):STOP.wait(5)
 if __name__=='__main__':
     try:main()
     except KeyboardInterrupt:pass

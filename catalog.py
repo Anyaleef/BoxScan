@@ -5,13 +5,13 @@ from PIL import Image,ImageOps
 
 # Logical field, display name, column width in pixels
 LAYOUT=[
- ('product_name','Product name',330), ('brand','Brand',130), ('photos','Photos',122),
- ('sku','SKU',200), ('model_number','Model',182), ('color','Color',110),
- ('contents','Box contents',250), ('warranty_text','Warranty',236),
- ('serial_number','Serial number',212), ('part_number','Part number',194),
- ('manufacturer','Manufacturer',170), ('made_in','Made in',120),
- ('manufacture_year','Year made',114), ('manufacture_date','Date made',128),
- ('specifications','Specifications',485), ('decoded_codes','Barcodes and QR',260),
+ ('product_name','Product name',315), ('brand','Brand',115), ('photos','Photos',122),
+ ('sku','SKU',194), ('model_number','Model',216), ('color','Color',122),
+ ('contents','Box contents',372), ('warranty_text','Warranty',228),
+ ('serial_number','Serial number',197), ('part_number','Part number',192),
+ ('manufacturer','Manufacturer',244), ('made_in','Made in',125),
+ ('manufacture_year','Year made',118), ('manufacture_date','Date made',128),
+ ('specifications','Specifications',610), ('decoded_codes','Barcodes and QR',468),
  ('record','Details',120), ('id','Item ID',225)]
 def display(d,k):
     v=d.get(k)

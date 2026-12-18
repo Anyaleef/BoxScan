@@ -12,6 +12,19 @@ def read(im):
     sample = im.copy()
     sample.thumbnail((2100,2100))
     hits,_ = engine()(np.asarray(sample)[:,:,::-1].copy())
+    # Sideways labels often fragment into short strings. Retry once with horizontal lines.
+    boxes=[p for p,t,score in hits or [] if float(score)>=.6 and len(t)>=3]
+    tall=sum(max(y for x,y in p)-min(y for x,y in p)>1.6*(max(x for x,y in p)-min(x for x,y in p)) for p in boxes)
+    if tall>=2 and tall*2>=len(boxes):
+        rotated=sample.rotate(90,expand=True)
+        try:
+            alt,_=engine()(np.asarray(rotated)[:,:,::-1].copy())
+        except Exception:
+            alt=[]
+        def quality(group):
+            return sum(min(len(t),50)*float(sc) for _,t,sc in group or [] if float(sc)>=.6)
+        if quality(alt)>quality(hits):
+            sample,hits=rotated,alt
     lines = []
     for points,text,score in hits or []:
         if float(score) >= .60 and text.strip():
@@ -70,3 +83,10 @@ def hints(all_lines):
             title=title[:cut]+" "+title[cut:]
         result["product_name"]=(title,list(choices[0]))
     return result
+
+def shipping(lines):
+    text=' '.join(x for x,h in lines).upper()
+    if re.search(r'(?:MODEL\s*(?:NAME|NO|#)|P/N|S/N|M/N)',text):
+        return False
+    return bool(re.search(r'\b(?:UPS|DHL|FEDEX|USPS)\b|UPSWAREHOUSE|משלוח',text)
+                and re.search(r'WARE|SHIP TO|TRACKING|CONSIGNEE|WAYBILL|DELIVERY|נמען|שולח',text))

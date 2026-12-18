@@ -30,9 +30,11 @@ class Tests(unittest.TestCase):
                 return data[url.split('/')[-1]]
             for n,d in data.items():(root/n).write_bytes(d)
             up.update(root,fetch)
+            (root/'README.md').write_bytes(b'custom notes')
             data['bot.py']=b'# next'
             up.update(root,fetch)
             self.assertEqual((root/'bot.py').read_bytes(),b'# next')
+            self.assertEqual((root/'README.md').read_bytes(),b'custom notes')
             (root/'bot.py').write_bytes(b'# custom')
             up.update(root,fetch)
             self.assertEqual((root/'bot.py').read_bytes(),b'# custom')

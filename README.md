@@ -22,7 +22,7 @@ For small print, I send a close-up of the label as part of the same album. Sendi
 
 | Command | What the bot does |
 | --- | --- |
-| 📦 `/scan` | Creates one product draft from the photos. |
+| 📦 `/scan` | Updates one progress message after each photo, then sends a draft. |
 | 🔎 `/show` | Shows the full draft and anything flagged for review. |
 | ✏️ `/set color White` | Updates one field and sends a short confirmation. |
 | 🧹 `/set sku -` | Clears a field. |
@@ -31,6 +31,11 @@ For small print, I send a close-up of the label as part of the same album. Sendi
 | ☁️ `/cloud` | Checks whether Google sync is configured. |
 | 🔄 `/sync` | Syncs all approved products and returns the Google Sheets link on success. |
 | 📊 `/excel` | Creates an Excel workbook on the PC with product details and photo previews. |
+| ⏹️ `/stop` | Stops the bot on the PC after the active command finishes. |
+
+Press **Q** or **Esc** in the bot window to quit after the current photo. If a scan stops early, restart and use `/scan` to process the saved photos again.
+
+You can paste multiple `/set` commands in one message, one per line. If a field repeats or a line is invalid, no edits are applied.
 
 A product name is required to save a draft. For fields with multiple values, separate entries with a vertical bar, as in `/set contents Microphone | USB cable | Stand`.
 
@@ -42,7 +47,7 @@ A product name is required to save a draft. For fields with multiple values, sep
 | **RapidOCR** | Printed text, including small labels and possible product codes. |
 | **ZXing** | Barcodes and QR codes it can decode directly from the photos. |
 
-BoxScan runs these tools locally and flags uncertain readings for review.
+BoxScan compares printed labels with barcodes and checks which readings recur across photos. Conflicting printed serial numbers stay open for review. Keep shipping slips out of your album. Even when detected and excluded from field extraction, the original photos are saved and synced on approval.
 
 ## Where the inventory lives
 
@@ -101,7 +106,7 @@ Windows DPAPI protects the saved token in `.private/telegram.dpapi` under the cu
 
 ZIP installations check the `main` branch on startup and run updated code from this repository. Local code edits, new dependencies or changes to the project layout can pause automatic updates. Git clones use `git pull --ff-only`.
 
-For a manual upgrade, stop the bot with **Ctrl+C**, back up `Inventory` and extract the update alongside `bot.py`. Keep `.private` and `Inventory`. Version 1.6 archives recognized older launchers under `.private/legacy-launchers` on ZIP installations. When upgrading from 1.5, run `/sync` to refresh the sheet and Drive folder names. Use `/excel` for a fresh workbook.
+For a manual upgrade, stop the bot, back up `Inventory` and extract the update alongside `bot.py`. Keep `.private` and `Inventory`. The updater archives recognized older launchers under `.private/legacy-launchers` on ZIP installations. When upgrading from 1.5, run `/sync` to refresh the sheet and Drive folder names. Use `/excel` for a fresh workbook.
 
 To move BoxScan, stop the bot and copy the project, including `.private` and `Inventory`, to a private local folder. Leave `.venv` behind so the launcher can rebuild it. Verify the new installation before removing the old one. Run only one copy at a time.
 

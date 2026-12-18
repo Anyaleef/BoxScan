@@ -1,4 +1,4 @@
-"""BoxScan 1.4. Always retain independent barcode and OCR results."""
+"""BoxScan 1.7. Always retain independent barcode and OCR results."""
 import json
 import sys
 from datetime import datetime
@@ -22,7 +22,14 @@ def read_codes(im):
                 found.add((str(code.format), code.text))
     return sorted(found)
 
-def scan(paths):
+def scan(paths, progress=None):
+    """Report each completed attempt, including failures, before starting the next."""
+    def images():
+        for i,path in enumerate(paths,1):
+            yield i,path
+            if progress:
+                progress(i,len(paths),diagnostics[-1].get("status","done"))
+
     codes, fields, warnings = {}, {k:{} for k in FIELDS + LISTS}, []
     diagnostics, all_lines, recovered = [], {}, {}
     def add(key,value,idx):
@@ -33,7 +40,7 @@ def scan(paths):
         refs = fields[key].setdefault(value, [])
         if idx not in refs:
             refs.append(idx)
-    for i, path in enumerate(paths, 1):
+    for i, path in images():
         print(f"[{i}/{len(paths)}] {path.name}", flush=True)
         report = {"image":i}
         diagnostics.append(report)
@@ -41,11 +48,18 @@ def scan(paths):
             with Image.open(path) as raw:
                 im = ImageOps.exif_transpose(raw).convert("RGB")
         except Exception as exc:
+            report["status"]="unreadable"
             warnings.append(f"Image {i} could not be opened: {exc}")
             continue
-        for kind, value in read_codes(im):
+        try:
+            decoded=read_codes(im)
+        except Exception as exc:
+            decoded=[]
+            report["decoder_error"]=type(exc).__name__
+            warnings.append(f"Image {i}: barcode reader failed. Check printed codes.")
+        for kind, value in decoded:
             codes.setdefault((kind,value), []).append(i)
-            print("  ", kind, repr(value), flush=True)
+
         print("  Local OCR...", flush=True)
         try:
             lines = localocr.read(im)
@@ -53,13 +67,29 @@ def scan(paths):
             lines = []
             report["ocr_error"] = str(exc)[:200]
             warnings.append(f"Image {i}: local OCR unavailable. See diagnostics.")
+        if localocr.shipping(lines):
+            for key in list(codes):
+                if i in codes[key]: codes[key].remove(i)
+                if not codes[key]: del codes[key]
+            report["status"]="shipping label skipped"
+            warnings.append(f"Image {i}: shipping label excluded from fields. Photo still saved and synced on approval. Use /cancel and resend without it to exclude the photo.")
+            continue
         all_lines[i] = lines
         text = [s for s,h in lines]
         report["ocr_lines"] = len(lines)
-        rows, attempts = extract(im,text,i==len(paths))
+        try:
+            rows, attempts = extract(im,text,i==len(paths))
+        except Exception as exc:
+            rows, attempts = [],[{"error":type(exc).__name__}]
         report["attempts"] = attempts
         if not any(k!="review" for row in rows for k in row):
-            warnings.append(f"Image {i}: no usable model fields. Check local OCR and decoded codes.")
+            if not (text or decoded):
+                report["status"]="unreadable"
+                warnings.append(f"Image {i}: no details recovered.")
+            else:
+                report["status"]="OCR or codes only"
+        if attempts and all(a.get("error") for a in attempts):
+            warnings.append("Vision unavailable for some photos. Check Ollama and review OCR results.")
         elif any(a.get("fields") and not a.get("complete_object") for a in attempts):
             warnings.append(f"Image {i}: retained complete fields from a partial answer. Verify values.")
         for row in rows:
@@ -112,11 +142,12 @@ def scan(paths):
     if any(not any(a.get("fields") and a.get("complete_object") for a in d.get("attempts",[])) for d in diagnostics):
         item["ocr_lines_by_image"] = {i:[s for s,h in lines] for i,lines in all_lines.items()}
     from normalize import tidy
-    return tidy(item)
+    from reconcile import resolve
+    return resolve(tidy(item),all_lines,codes)
 
 def main():
     from picker import select_photos
-    print("BoxScan 1.4 | Local Windows edition", flush=True)
+    print("BoxScan 1.7 | Local Windows edition", flush=True)
     paths = select_photos(sys.argv[1:])
     if not paths:
         return

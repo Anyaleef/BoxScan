@@ -8,11 +8,12 @@ if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -c "import PIL,zxingcpp,xlsxwriter,google_auth_oauthlib" 2>nul
 if errorlevel 1 goto install
 :launch
-echo BoxScan 1.6
+echo BoxScan 1.7
 if /i "%~1"=="--google" goto google
 if /i "%~1"=="--local" goto local
 ".venv\Scripts\python.exe" bot.py %*
-goto end
+if errorlevel 1 goto end
+exit /b 0
 :google
 ".venv\Scripts\python.exe" cloud.py
 goto end

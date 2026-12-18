@@ -80,6 +80,11 @@ def update(root, get):
             known[name]=digest(local)
             continue
         if local is not None and digest(local)!=old.get(name):
+            if name=='README.md':
+                # Preserve local docs without trusting their hash as a release file.
+                if name in old:known[name]=old[name]
+                print("Local README preserved. Checking application files.")
+                continue
             print("Local edit preserved. Update skipped:",name)
             return
         data=get(f'https://raw.githubusercontent.com/{REPO}/main/{name}')
