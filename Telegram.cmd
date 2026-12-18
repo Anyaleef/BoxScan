@@ -1,2 +1,1 @@
-@echo off
-call "%~dp0Start.cmd" --bot
+@"%~dp0Start-BoxScan.cmd"

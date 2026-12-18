@@ -1,5 +1,5 @@
 """Single-user Telegram client. Local drafts, explicit review and atomic approval."""
-import json, time, os, secrets, getpass, shutil, uuid, io, re
+import json, time, os, secrets, shutil, uuid, io, re
 from pathlib import Path
 from urllib import request, error
 from PIL import Image
@@ -27,7 +27,7 @@ Finish
 /cloud - Check Google setup
 /cancel - Discard the current draft
 /excel - Export saved products to Excel"""
-KEYS=('brand','product_name','manufacturer','model_number','part_number','sku','serial_number','color','made_in','manufacture_year','manufacture_date','warranty_text','specifications','contents')
+KEYS=('product_name','brand','manufacturer','model_number','part_number','sku','serial_number','color','made_in','manufacture_year','manufacture_date','warranty_text','specifications','contents')
 def api(method,**kw):
     r=request.Request("https://api.telegram.org/bot"+TOKEN+"/"+method,json.dumps(kw).encode(),{"Content-Type":"application/json"})
     with request.urlopen(r,timeout=60) as f:
@@ -138,14 +138,107 @@ def handle(m,base):
     say(HELP)
 def private(m,owner):
     return m.get('chat',{}).get('type')=='private' and m['chat']['id']==owner and m.get('from',{}).get('id')==owner
-def main():
-    global TOKEN
-    TOKEN=getpass.getpass("Dedicated Telegram bot token (hidden, not saved): ").strip()
-    if not re.fullmatch(r'\d+:[\w-]+',TOKEN):return print("Invalid token format")
+# Windows DPAPI, current-user scope. No plaintext credential file or command-line token.
+SECRET=ROOT.parent/'.private'/'telegram.dpapi'
+
+def protect(data,decrypt=False):
+    import ctypes as c
+    class Blob(c.Structure):
+        _fields_=[('size',c.c_uint32),('ptr',c.c_void_p)]
+    if os.name!='nt':
+        raise OSError('Windows DPAPI is unavailable')
+    lib=c.WinDLL("crypt32.dll",use_last_error=True,winmode=0x800)
+    free=c.WinDLL("kernel32.dll",winmode=0x800).LocalFree
+    free.argtypes=[c.c_void_p]
+    free.restype=c.c_void_p
+    fn=lib.CryptUnprotectData if decrypt else lib.CryptProtectData
+    fn.argtypes=[c.POINTER(Blob),c.c_void_p,c.c_void_p,c.c_void_p,c.c_void_p,c.c_uint32,c.POINTER(Blob)]
+    fn.restype=c.c_int
+    buf=c.create_string_buffer(data)
+    src=Blob(len(data),c.addressof(buf))
+    out=Blob()
     try:
-        bot=api('getMe')
-        if api('getWebhookInfo').get('url'):return print("Bot already has a webhook. Use a new dedicated bot.")
-    except Exception:return print("Cannot connect. Check the bot token and internet connection.")
+        if not fn(c.byref(src),None,None,None,None,1,c.byref(out)):
+            raise c.WinError(c.get_last_error())
+        return c.string_at(out.ptr,out.size)
+    finally:
+        c.memset(src.ptr,0,src.size)
+        if out.ptr:
+            c.memset(out.ptr,0,out.size)
+            free(out.ptr)
+
+def remember(token):
+    import tempfile
+    encrypted=protect(token.encode('ascii'))
+    if protect(encrypted,True)!=token.encode('ascii'):
+        raise OSError("Token check failed")
+    SECRET.parent.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=SECRET.parent,delete=False) as tmp:
+        tmp.write(encrypted)
+    os.replace(tmp.name,SECRET)
+
+def clipboard_token():
+    import subprocess
+    try:
+        return subprocess.check_output(['powershell.exe','-NoProfile','-NonInteractive','-Command','Get-Clipboard -Raw'],
+            timeout=15,stderr=subprocess.DEVNULL).decode('ascii').strip()
+    except (OSError,UnicodeError,subprocess.SubprocessError):
+        return ''
+
+def login(reset=False):
+    global TOKEN
+    saved=SECRET.is_file() and not reset
+    if saved:
+        try:
+            TOKEN=protect(SECRET.read_bytes(),True).decode('ascii')
+        except (OSError,ValueError):
+            print("Saved sign-in unavailable. Copy your token again to replace it.")
+            saved=False
+    while True:
+        if not saved:
+            print("Copy your bot token from BotFather. Do not paste it here.")
+            choice=input("Press Enter to read the clipboard and remember the token for this Windows user, or type ONCE for this session: ").strip().lower()
+            if choice not in ('','once'):
+                print("Only press Enter or type ONCE.")
+                continue
+            TOKEN=clipboard_token()
+        if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+',TOKEN):
+            print("Invalid token format. Copy only the bot token.")
+            saved=False
+            continue
+        try:
+            bot=api('getMe')
+            if api('getWebhookInfo').get('url'):
+                print("This bot already uses a webhook. Use a dedicated bot.")
+                return
+        except error.HTTPError as exc:
+            if exc.code in (401,404):
+                print("Telegram rejected the token.")
+                saved=False
+                continue
+            print("Telegram unavailable. Sign-in settings unchanged.")
+            return
+        except Exception:
+            print("Could not reach Telegram. Check the connection and restart.")
+            return
+        if not saved and choice=='':
+            try:
+                remember(TOKEN)
+                print("Token saved with Windows encryption. You can copy something else now.")
+            except Exception:
+                print("Could not save an encrypted token. Continuing for this session only.")
+        return bot
+
+def main():
+    import sys
+    from update_boxscan import retire
+    retire(ROOT.parent)
+    if '--forget-token' in sys.argv:
+        SECRET.unlink(missing_ok=True)
+        print("Local Telegram sign-in removed. Pairing and inventory kept.")
+        return
+    bot=login('--reset-token' in sys.argv)
+    if not bot:return
     base=ROOT/str(bot['id'])
     base.mkdir(parents=True,exist_ok=True)
     cfg=base/'owner.json'
