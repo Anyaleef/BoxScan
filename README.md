@@ -1,49 +1,131 @@
-# BoxScan 1.6
+# BoxScan
 
-Run **Start-BoxScan.cmd** on Windows. It starts the Telegram bot and checks GitHub for code updates. For an upgrade, stop the old bot and extract the release files alongside bot.py. Keep your .private and Inventory folders. On extracted installations, BoxScan archives the four recognized legacy launchers as text under .private/legacy-launchers. Old launcher files remain on GitHub so the previous updater can upgrade.
+![Status](https://img.shields.io/badge/status-active-brightgreen) ![Use](https://img.shields.io/badge/use-personal%20only-blue)
 
-## Sign in once
+A personal Python bot that builds a searchable inventory of my electronics from box photos I send through Telegram.
 
-Copy just the bot token from BotFather and press Enter in the terminal. BoxScan verifies it with Telegram, then saves it encrypted using Windows DPAPI in .private/telegram.dpapi. Clear the clipboard after signing in. Use the same Windows account on the same PC. Programs running as you can decrypt this file. Keep the whole .private folder private. Type ONCE instead of pressing Enter to skip saving for this session.
+> [!CAUTION]
+> **For personal use only.** BoxScan responds to one paired Telegram account. Photos pass through Telegram and are analyzed on my PC. Syncing approved records to Google Drive and Google Sheets is optional.
 
-Optional commands in Command Prompt from the BoxScan folder
+## Why I built this
 
-- `Start-BoxScan.cmd --reset-token` replaces the saved token after validation.
-- `Start-BoxScan.cmd --forget-token` removes the saved token and exits. Pairing and inventory stay in place.
-- `Start-BoxScan.cmd --google` sets up Google.
-- `Start-BoxScan.cmd --local` opens the local scanner.
+When I need the exact model number of something I bought, I usually end up looking for the box. The product name might be on the front, the specifications on the back and the one code I need on a tiny sticker.
 
-## Startup updates for ZIP installations
+I built BoxScan so I can photograph each side once and find everything under **one product name**, with the original photos attached.
 
-The launcher downloads and runs updated application code from Anyaleef/BoxScan on main. Local source edits, changed dependencies or a new module layout stop automatic updates. Git checkouts use git pull --ff-only instead. No local files are pushed. Use /show to see the full draft after a one-line /set confirmation.
+## How it works
 
-Private Windows inventory assistant. Send one box per album to a dedicated Telegram bot. Ollama, RapidOCR and ZXing run on the PC. Telegram handles messages and photos. Google sync is optional.
+1. I send photos of **one box per album** to the bot in a private Telegram chat.
+2. I tap `/scan`. BoxScan combines the details from all sides into one draft and flags anything that needs a second look.
+3. I correct any mistakes and tap `/save`. The bot saves the record and photos on my PC, then syncs the approved item if Google is connected.
 
-## Where the data lives
+For small print, I send a close-up of the label as part of the same album. Sending the images as files preserves the original quality. BoxScan accepts JPG, PNG and WebP files up to 20 MB each.
 
-Keep a backup of Inventory. Use a desktop shortcut to Start-BoxScan.cmd. To relocate, stop the bot, copy the whole folder including .private and Inventory to a private local directory outside cloud sync, and rebuild the virtual environment in the new directory with Start-BoxScan.cmd if necessary. Keep the original until the new copy works. Never run both copies.
+## Telegram commands
 
-Use /sync once when upgrading from 1.5. The first tab is managed by BoxScan. It moves existing columns into the new order, freezes the product name and headings, hides the ID at the end and adds links to the Drive folder and JSON. Existing Drive product folders are renamed in place. Local inventory directories keep stable IDs. Use /excel for a fresh local snapshot. Old exports do not change.
+| Command | What the bot does |
+| --- | --- |
+| 📦 `/scan` | Creates one product draft from the photos. |
+| 🔎 `/show` | Shows the full draft and anything flagged for review. |
+| ✏️ `/set color White` | Updates one field and sends a short confirmation. |
+| 🧹 `/set sku -` | Clears a field. |
+| ✅ `/save` | Approves the draft and saves the product with its photos. |
+| ❌ `/cancel` | Discards the current draft and its photos. Saved products stay intact. |
+| ☁️ `/cloud` | Checks whether Google sync is configured. |
+| 🔄 `/sync` | Syncs all approved products and returns the Google Sheets link on success. |
+| 📊 `/excel` | Creates an Excel workbook on the PC with product details and photo previews. |
 
-## Upgrade from 1.4
+A product name is required to save a draft. For fields with multiple values, separate entries with a vertical bar, as in `/set contents Microphone | USB cable | Stand`.
 
-Stop the old process with Ctrl+C. Back up Inventory outside the project. Copy the contents of the new BoxScan folder into the existing folder next to bot.py. Keep Inventory and .venv. Alternatively copy your Inventory into a fresh clone. Never copy .venv between directories. The owner pairing and existing records are inside Inventory.
+## What BoxScan reads
 
-## Connect Google once on the Windows PC
+| Tool | What it looks for |
+| --- | --- |
+| **Qwen3-VL 8B** via Ollama | Product name, brand, manufacturer, model, specifications, box contents and warranty terms. |
+| **RapidOCR** | Printed text, including small labels and possible product codes. |
+| **ZXing** | Barcodes and QR codes it can decode directly from the photos. |
 
-1. In [Google Cloud](https://console.cloud.google.com/projectcreate) create a personal project. Enable [Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) and [Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com) in that same project.
-2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview) configure BoxScan, choose External for a personal account and enter your support and contact email. In Audience add the storage Gmail address as a test user. Under Data Access select only `https://www.googleapis.com/auth/drive.file`.
-3. Under [Clients](https://console.cloud.google.com/auth/clients) create an OAuth client of type Desktop app. Download its JSON outside this folder. Keep it private. Do not use a service account.
-4. Run `Start-BoxScan.cmd --google`. Supply the path to that JSON and type the intended storage email. Select the same account in the browser. BoxScan checks the selected account before uploads. Sign-in remains on this PC in .private/google.json, which contains sensitive OAuth credentials. Protect the Windows account. Run setup again if consent expires. Do not send secrets through chat.
-5. Run Start-BoxScan.cmd and sign in if prompted. Send /cloud and /sync. A successful sync returns the Sheet URL. Look for BoxScan in My Drive. Check that one approved item has a photo folder, record.json and one row. Repeating /sync should keep one row.
-6. Keep the first sheet, hidden Item ID column and headers intact. Treat the sheet as a mirror. Re-sync replaces matching rows from the PC. Local edits in Sheets do not flow back to the bot. Avoid running two bot processes. Drive deletion does not delete local data. There is no automatic cloud deletion. Google sync includes approved JSON, including diagnostics, OCR text and serial numbers if present.
+BoxScan runs these tools locally and flags uncertain readings for review.
 
-## Use
+## Where the inventory lives
 
-For a fresh install use 64-bit Python 3.11 to 3.13 with the Windows launcher and Ollama with qwen3-vl:8b. The launcher installs dependencies on first use. Pair a new dedicated BotFather bot in private chat using the printed one-time command. Never share the token. Keep the computer awake. The bot has one paired owner.
+| Location | What’s stored there |
+| --- | --- |
+| **Windows PC** | The main inventory, original photos, drafts and Excel exports. |
+| **Google Drive** | A folder for each approved product with its photos and `record.json`. |
+| **Google Sheets** | One row per approved product, with the product name first and links to the photos and record. |
+| **GitHub** | The bot’s source code, tests and documentation. The updater never pushes local files. |
 
-Send one album of JPG, PNG or WebP images under 20 MB each. Send as files to retain quality. Use /scan, /show and /set color White. Use /set sku - to clear a field. Use /cancel to discard a draft. Use /save to approve locally and attempt sync for that product. Use /sync to upload all approved records or retry after failure. Use /excel for a local snapshot. The local scanner keeps unapproved scans in Results and never uploads them.
+> [!IMPORTANT]
+> Google sync works **from the PC to Google**. Changes made in Sheets can be overwritten on the next sync. Keep the first tab, column headers and hidden item ID intact. Back up the local `Inventory` folder separately.
 
-## Git
+## Running locally
 
-Only source, launchers, tests and documentation belong in the repository. Keep credentials, owner state, inventory, generated sheets and photos on the PC. Review git status before committing. Run python -m unittest -v for the simulated Google tests.
+BoxScan runs on Windows with 64-bit Python 3.11–3.13 and [Ollama](https://ollama.com/). Keep the PC awake and the bot running while scanning.
+
+1. Download the vision model with `ollama pull qwen3-vl:8b`.
+2. Open **`Start-BoxScan.cmd`**. The launcher installs dependencies on the first run.
+3. Copy the token from BotFather and press **Enter** in the terminal. BoxScan reads the clipboard and saves the verified token using Windows encryption. To skip saving it, type `ONCE` instead of pressing Enter. Clear the clipboard afterward.
+4. Send the one-time pairing command shown in the terminal to the bot in a private chat.
+
+After pairing, I only need to open **`Start-BoxScan.cmd`**.
+
+<details>
+<summary><strong>Optional Google Drive and Sheets setup</strong></summary>
+
+1. Create a [Google Cloud project](https://console.cloud.google.com/projectcreate) and enable the [Drive API](https://console.cloud.google.com/apis/library/drive.googleapis.com) and [Sheets API](https://console.cloud.google.com/apis/library/sheets.googleapis.com).
+2. In [Google Auth Platform](https://console.cloud.google.com/auth/overview), configure an external app for a personal account. Add the storage account as a test user and select only the `https://www.googleapis.com/auth/drive.file` scope.
+3. Create a [Desktop app OAuth client](https://console.cloud.google.com/auth/clients). Store the downloaded JSON file outside the repository.
+4. Run `Start-BoxScan.cmd --google` from Command Prompt in the project folder. Enter the JSON path and storage email, then sign in with the same account in the browser.
+5. Start the bot and send `/cloud`, then `/sync`. Open the returned spreadsheet to verify the connection. Repeat setup if authorization expires.
+
+Approved JSON files can include serial numbers, OCR text and diagnostic information. Keep the Drive folder private.
+
+</details>
+
+<details>
+<summary><strong>Launcher options and private settings</strong></summary>
+
+Run these commands from the BoxScan folder in Command Prompt.
+
+| Command | Purpose |
+| --- | --- |
+| `Start-BoxScan.cmd --local` | Opens the local scanner. Its results stay in `Results` and are never uploaded. |
+| `Start-BoxScan.cmd --google` | Connects or reconnects the Google account. |
+| `Start-BoxScan.cmd --reset-token` | Replaces the saved Telegram token after validation. |
+| `Start-BoxScan.cmd --forget-token` | Removes the saved token while keeping the pairing and inventory. |
+
+Windows DPAPI protects the saved token in `.private/telegram.dpapi` under the current Windows account. Programs running as that user can decrypt it. Google credentials are stored separately in `.private/google.json`. Keep the entire `.private` folder out of Git.
+
+</details>
+
+<details>
+<summary><strong>Updates and moving the installation</strong></summary>
+
+ZIP installations check the `main` branch on startup and run updated code from this repository. Local code edits, new dependencies or changes to the project layout can pause automatic updates. Git clones use `git pull --ff-only`.
+
+For a manual upgrade, stop the bot with **Ctrl+C**, back up `Inventory` and extract the update alongside `bot.py`. Keep `.private` and `Inventory`. Version 1.6 archives recognized older launchers under `.private/legacy-launchers` on ZIP installations. When upgrading from 1.5, run `/sync` to refresh the sheet and Drive folder names. Use `/excel` for a fresh workbook.
+
+To move BoxScan, stop the bot and copy the project, including `.private` and `Inventory`, to a private local folder. Leave `.venv` behind so the launcher can rebuild it. Verify the new installation before removing the old one. Run only one copy at a time.
+
+</details>
+
+## Project structure
+
+| File | Purpose |
+| --- | --- |
+| [Start-BoxScan.cmd](Start-BoxScan.cmd) · [update_boxscan.py](update_boxscan.py) | Windows startup and code updates. |
+| [bot.py](bot.py) | Telegram pairing, photo albums and draft review. |
+| [scan.py](scan.py) · [vision.py](vision.py) · [localocr.py](localocr.py) | Image analysis, text recognition and barcode decoding. |
+| [reconcile.py](reconcile.py) · [normalize.py](normalize.py) | Combines results and flags conflicting details. |
+| [cloud.py](cloud.py) · [catalog.py](catalog.py) | Google sync and Excel exports. |
+
+Run `python -m unittest -v` in the project environment to check the bot and sync logic.
+
+## Limitations
+
+Glare and small print can lead to incorrect readings. A box may also show several color options or list a packaging code next to the actual model number. I check those details against the label before approving a record.
+
+## Third-party materials
+
+Product names, trademarks and packaging designs belong to their respective owners.
