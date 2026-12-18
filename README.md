@@ -3,9 +3,7 @@
 ![Status](https://img.shields.io/badge/status-active-brightgreen) ![Use](https://img.shields.io/badge/use-personal%20only-blue)
 
 A personal Python bot that builds a searchable inventory of my electronics from box photos I send through Telegram.
-
-> [!CAUTION]
-> **For personal use only.** BoxScan responds to one paired Telegram account. Photos pass through Telegram and are analyzed on my PC using Ollama. Syncing approved records to Google Drive and Google Sheets is optional.
+BoxScan responds to one paired Telegram account. Photos pass through Telegram and are analyzed on my PC using Ollama. Syncing approved records to Google Drive and Google Sheets is optional.
 
 ## Why I built this
 
