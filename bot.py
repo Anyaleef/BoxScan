@@ -120,6 +120,13 @@ def handle(m,base):
             d[k]=v
             d.setdefault("manual_edits",{})[k]=v
             write(path,d)
+            label="SKU" if k=="sku" else k.replace("_"," ").capitalize()
+            if not v:
+                return say(f"{label} cleared.")
+            preview=" ".join((" | ".join(v) if isinstance(v,list) else v).split())
+            if len(preview)>65:
+                return say(f"{label} updated.")
+            return say(f"{label} updated to {preview}")
         if cmd=='/save':
             if not d.get('product_name'):return say("Enter a product name before saving. Example: /set product_name HyperX SoloCast")
             ident=time.strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:6]

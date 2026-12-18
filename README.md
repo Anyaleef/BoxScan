@@ -1,4 +1,8 @@
-# BoxScan 1.5
+# BoxScan 1.5.1
+
+## Startup updates for ZIP installations
+
+After the initial setup, run Start-BoxScan.cmd to check the public Anyaleef/BoxScan main branch before launching the clipboard bot. It downloads and runs new application code from that branch. Use Telegram-Clipboard.cmd to skip updates. Local source edits, changed dependencies or a new module layout stop automatic updates. Git checkouts use git pull --ff-only instead. No local files are pushed. Use /show to see the full draft after a one-line /set confirmation.
 
 Private Windows inventory assistant. Send one box per album to a dedicated Telegram bot. Ollama, RapidOCR and ZXing run on the PC. Telegram handles messages and photos. Google sync is optional.
 
